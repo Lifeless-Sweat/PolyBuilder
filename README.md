@@ -53,14 +53,28 @@ how curvy, how hilly and how jumpy the track is, and changes what the quality sc
 
 | Style | Curves per 10 pieces | Typical longest straight | Ramps / jumps per track |
 |---|---|---|---|
-| `technical` | 6.5 | 2 pieces | 0 / 0 |
-| `speedtech` | 5.0 | 3 pieces | 0.4 / 0.1 |
-| `speedfun` | 4.0 | 5 pieces | 1 / 0.3 (same as the defaults) |
-| `fakespeed` | 1.8 | 9 pieces | 3 / 1.7 |
+| `technical` | 6.4 | 2 pieces | 0 / 0 |
+| `speedtech` | 4.8 | 4 pieces | 0.5 / 0.1 |
+| `speedfun` | 4.0 | 5 pieces | 1 / 0.7 |
+| `fakespeed` | 1.9 | 8 pieces | 2 / 1.2 |
 | `fullspeed` | 0 (+ 1.5 S-bends) | no 90° turns | 0 / 0 |
 
 Notes: `--ramp`, `--jump`, `--cp-every` and `--name` replace a style's value. `--turn` only nudges the
 random drafts - the style's scoring still steers the result back toward the style.
+
+### Shapes: why tracks don't all feel the same
+
+Each style builds its tracks from named **shapes**, not just random turns: `hairpin` (U-turn), `double` (tight
+double turn), `chicane` (quick left-right), `esses` (left-right-left), `brake` (long straight into a corner),
+`sweeper` / `weave` / `bend` (S-bend runs), `crest` (up and over a hill) and `launch` (run-up and a jump). A style has
+a recipe: which shapes it likes, how often, an easy intro, and a finale that is more intense. Every track also
+gets its own theme (a random subset of the style's shapes, with random emphasis and tempo), the gaps inside
+shapes vary, and the quality score rewards using several different shapes and punishes the same shape twice in
+a row. The generator prints the shapes it found (`shapes: ...`). Measured on 40 tracks per style, before -> after:
+different shapes per track 3.8 -> 4.0 (Technical), 4.1 -> 5.0 (Speed Tech), 4.3 -> 5.3 (Speed Fun), 3.9 -> 4.2 (Fake Speed),
+1.7 -> 2.6 (Full Speed); the same shape twice in a row 0.7 to 5.5 per track -> about 0. Two tracks of the same style
+are about as alike as before (similarity within +/- 0.03 except Technical, which improved 0.41 -> 0.38): with so few
+piece types, "how different can two Technical tracks be" has a floor. Tracks made without `--style` are unchanged.
 
 `fullspeed` means you can hold the accelerator the whole way, so it is as simple as possible: **flat straight
 road with S-bends only** - no ramps (a ramp makes you brake), no jumps, no 90° turns. A 90° turn doesn't work
