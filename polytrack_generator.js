@@ -171,7 +171,7 @@ function parseArgs(argv) {
     if (st.refine && !given.has('refine')) a.refine = st.refine;
     if (st.curves) a.curveIds = st.curves;
     if (st.straights) a.straightIds = st.straights;
-    if (st.bends) a.extraStyles = { turnTokens: ['SL', 'SR'], sturnIds: S_TURN_ALL };
+    if (st.bends || st.recipe) a.extraStyles = Object.assign({}, st.bends ? { turnTokens: ['SL', 'SR'], sturnIds: S_TURN_ALL } : {}, st.recipe ? { recipe: st.recipe } : {});
   }
   if (!Number.isFinite(a.tries) || a.tries < 1) a.tries = 1;
   if (!Number.isFinite(a.refine) || a.refine < 0) a.refine = 0;
@@ -321,6 +321,13 @@ function newLayout(styles, rng) {
     L.sinceJump = 0;
     return true;
   };
+  // snapshot/restore: lets a multi-piece shape be tried and undone if any part of it doesn't fit
+  L.snapshot = () => ({ n: L.pieces.length, front: L.front, h: L.h, y: L.y, sinceRamp: L.sinceRamp, sinceTurn: L.sinceTurn, sinceJump: L.sinceJump, gapPending: L.gapPending, pendingGapCells: L.pendingGapCells });
+  L.restore = (sn) => {
+    for (let i = L.pieces.length - 1; i >= sn.n; i--) for (const c of L.pieces[i].cells) L.owner.delete(key(c));
+    L.pieces.length = sn.n; L.front = sn.front; L.h = sn.h; L.y = sn.y; L.sinceRamp = sn.sinceRamp; L.sinceTurn = sn.sinceTurn;
+    L.sinceJump = sn.sinceJump; L.gapPending = sn.gapPending; L.pendingGapCells = sn.pendingGapCells;
+  };
   L.finish = () => {
     const fin = { kind: 'finish', id: L.finishId, rotation: HEAD_ROT.get(key(L.h)), origin: L.front, cells: [L.front], hIn: L.h, hOut: L.h, nextFront: add(L.front, L.h), y: L.y, dy: 0 };
     if (!L.fits(fin.cells, L.pieces.length - 1)) return false;
@@ -355,13 +362,108 @@ function build(choices, styles) {
 
 function isTurnToken(c) { return c === 'S' || c === 'L' || c === 'R' || c === 'SL' || c === 'SR'; }
 
+// ---------------------------------------------------------------- named shapes
+// Recognisable pieces of track, as choice lists (S straight, L/R 90-degree turn, SL/SR S-bend, U/D ramp up/down,
+// J jump). A style's "recipe" says which shapes it likes, how often, and which one is its signature finale.
+const rep = (t, n) => Array(n).fill(t);
+const between = (r, lo, hi) => lo + Math.floor(r() * (hi - lo + 1));
+const SHAPES = {
+  hairpin: (r) => ['L', ...rep('S', between(r, 1, 2)), 'L'],                                   // U-turn
+  double: () => ['L', 'L'],                                                                    // tight double turn
+  chicane: (r) => ['L', ...rep('S', between(r, 0, 2)), 'R'],                                   // quick left-right
+  esses: (r) => { const t = ['L', ...rep('S', between(r, 0, 2)), 'R', ...rep('S', between(r, 0, 2)), 'L']; if (r() < 0.35) t.push(...rep('S', between(r, 0, 2)), 'R'); return t; }, // left-right-left(-right)
+  brake: (r) => [...rep('S', between(r, 4, 7)), 'L'],                                          // long straight into a corner
+  sweeper: (r) => ['SL', ...rep('S', between(r, 0, 2)), 'SL'],                                 // two S-bends the same way (bigger slide)
+  weave: (r) => { const t = ['SL', ...rep('S', between(r, 0, 2)), 'SR', ...rep('S', between(r, 0, 2)), 'SL']; if (r() < 0.35) t.push(...rep('S', between(r, 0, 2)), 'SR'); return t; }, // S-bends left-right-left(-right)
+  bend: () => ['SL'],                                                                          // a single S-bend
+  crest: (r) => ['U', ...rep('S', between(r, 1, 2)), 'D'],                                     // up and over a hill
+  launch: (r) => [...rep('S', between(r, 1, 3)), 'J'],                                         // run-up and a jump
+};
+const MIRROR = { L: 'R', R: 'L', SL: 'SR', SR: 'SL' };
+function resolveToken(t) {
+  if (t === 'U') return { ...RAMPS[0] };
+  if (t === 'D') return { ...RAMPS[0], rise: -RAMPS[0].rise };
+  if (t === 'J') return { jump: true, ramp: { ...RAMPS[0] }, gap: 1 };
+  return t;
+}
+/** A track's own "theme": a random subset of the style's shapes, each with a random emphasis, a random tempo and a favourite finale. */
+function pickTheme(rng, recipe) {
+  const pool = Object.keys(recipe.motifs), chosen = {};
+  const want = Math.min(pool.length, 3 + (rng() < 0.4 ? 1 : 0));
+  while (Object.keys(chosen).length < want) {
+    let tot = 0; for (const k of pool) tot += recipe.motifs[k];
+    let r = rng() * tot, pick = pool[pool.length - 1];
+    for (const k of pool) { r -= recipe.motifs[k]; if (r <= 0) { pick = k; break; } }
+    chosen[pick] = recipe.motifs[pick] * (0.4 + rng() * 1.6);
+    pool.splice(pool.indexOf(pick), 1);
+  }
+  const keys = Object.keys(chosen), fin = recipe.finale;
+  return { motifs: chosen, tempo: 0.7 + rng() * 0.6, finaleName: fin && chosen[fin.name] && rng() < 0.5 ? fin.name : keys[Math.floor(rng() * keys.length)] };
+}
+function pickShape(rng, recipe, theme, i, n) {
+  const fin = recipe.finale;
+  if (fin && i >= n * (1 - fin.fraction) && rng() < fin.p) return theme.finaleName;
+  const names = Object.keys(theme.motifs); let tot = 0;
+  for (const k of names) tot += theme.motifs[k];
+  let r = rng() * tot;
+  for (const k of names) { r -= theme.motifs[k]; if (r <= 0) return k; }
+  return names[names.length - 1];
+}
+
+/** Find the named shapes in a finished track (used for scoring variety, and shown in the summary). */
+function detectShapes(pieces) {
+  const ev = [];
+  for (const p of pieces.slice(1, -1)) {
+    if (p.kind === 'curve') ev.push({ t: 'c', side: p.side }); else if (p.kind === 'sturn') ev.push({ t: 's', side: p.side });
+    else if (p.kind === 'ramp') ev.push({ t: p.dy > 0 ? 'u' : 'd' }); else ev.push({ t: 'S' });
+    if (p.afterGap) { for (let i = ev.length - 2; i >= 0; i--) if (ev[i].t === 'u') { ev[i].t = 'j'; break; } }
+  }
+  const out = [], turns = []; let since = 0;
+  ev.forEach((e, i) => { if (e.t === 'c' || e.t === 's') { turns.push({ ...e, gap: since, pos: i }); since = 0; } else since++; });
+  for (let i = 0; i < turns.length; i++) {
+    const a = turns[i];
+    if (a.t === 'c' && a.gap >= 4) out.push({ n: 'brake', pos: a.pos });
+    const b = turns[i + 1]; if (!b) continue;
+    if (a.t === 'c' && b.t === 'c') {
+      if (b.gap === 0 && a.side === b.side) out.push({ n: 'double', pos: a.pos });
+      else if (b.gap <= 2) { const c = turns[i + 2]; if (c && c.t === 'c' && c.gap <= 2 && c.side === a.side && b.side !== a.side) out.push({ n: 'esses', pos: a.pos }); else out.push({ n: a.side === b.side ? 'hairpin' : 'chicane', pos: a.pos }); }
+    }
+    if (a.t === 's' && b.t === 's' && b.gap <= 2) { const c = turns[i + 2]; if (a.side !== b.side && c && c.t === 's' && c.gap <= 2 && c.side === a.side) out.push({ n: 'weave', pos: a.pos }); else if (a.side === b.side) out.push({ n: 'sweeper', pos: a.pos }); }
+    if (a.t === 's' && (!turns[i - 1] || turns[i - 1].t !== 's' || a.gap > 1) && b.gap > 1) out.push({ n: 'bend', pos: a.pos });
+  }
+  const lastT = turns[turns.length - 1];
+  if (lastT && lastT.t === 's' && !out.some((m) => m.pos >= lastT.pos - 4)) out.push({ n: 'bend', pos: lastT.pos });
+  for (let i = 0; i < ev.length; i++) {
+    if (ev[i].t === 'j') out.push({ n: 'launch', pos: i });
+    if (ev[i].t === 'u') for (let j = i + 1; j <= i + 4 && j < ev.length; j++) if (ev[j].t === 'd') { out.push({ n: 'crest', pos: i }); break; }
+  }
+  return out.sort((x, y) => x.pos - y.pos);
+}
+
 /** One random valid list of choices. */
 function randomChoices(rng, n, turnProb, rampProb, styles, jumpProb) {
+  const recipe = styles && styles.recipe;
   for (let attempt = 0; attempt < 30000; attempt++) {
     const L = newLayout(styles, rng);
     const choices = [];
     let ok = true;
+    const theme = recipe ? pickTheme(rng, recipe) : null;
     for (let i = 0; i < n - 2 && ok; i++) {
+      // a style with a recipe sometimes lays down a whole named shape here (after an easy intro, more often near the end)
+      if (recipe && i >= (recipe.intro || 0)) {
+        const fin = recipe.finale, inFinale = fin && i >= n * (1 - fin.fraction);
+        const pS = recipe.pShape * theme.tempo;
+        if (rng() < (inFinale ? Math.min(0.9, pS * 1.6) : pS)) {
+          const name = pickShape(rng, recipe, theme, i, n), mirror = rng() < 0.5;
+          const toks = SHAPES[name](rng).map((t) => resolveToken(mirror && MIRROR[t] ? MIRROR[t] : t));
+          if (i + toks.length <= n - 2) {
+            const snap = L.snapshot(); let good = true;
+            for (const t of toks) { const okT = (t && t.jump) ? L.tryAddJump(t.ramp, t.gap) : L.tryAdd(t); if (!okT) { good = false; break; } }
+            if (good) { choices.push(...toks); i += toks.length - 1; continue; }
+            L.restore(snap); // some part didn't fit: undo it and fall through to a normal single step
+          }
+        }
+      }
       const tt = (styles && styles.turnTokens) || ['L', 'R']; // S-bend styles draw 'SL'/'SR' instead of 90-degree turns
       const turns = rng() < 0.5 ? [tt[0], tt[1]] : [tt[1], tt[0]];
       let order = rng() < turnProb ? [...turns, 'S'] : ['S', ...turns];
@@ -404,6 +506,7 @@ const DEFAULT_SCORING = {
   firstCurveMax: null, firstCurveWeight: 0, // the first curve should sit at piece index <= firstCurveMax (null = no limit)
   downBeforeCurveWeight: 0,              // penalty per downhill ramp placed before the first curve (downhill adds speed)
   bendsPerPiece: null, bendWeight: 0, bendBalanceWeight: 0, // wanted S-turns per piece (null = no target), penalty per miss / per left-right imbalance
+  shapeVarietyReward: 0, shapeVarietyCap: 0, shapeRepeatPenalty: 0, // reward per DIFFERENT named shape (up to the cap), penalty per shape repeated back to back
 };
 
 /**
@@ -423,15 +526,25 @@ const DEFAULT_SCORING = {
  */
 const STYLES = {
   technical: { label: 'Technical', turn: 0.62, ramp: 0.04, jump: 0.0, cpEvery: 4,
-    scoring: { runLimit: 2, runPenalty: 2.0, ratioLo: 0.6, ratioHi: 0.9, loWeight: 50, hiWeight: 15, balanceSlack: 4, balanceWeight: 2, altCap: 12, same3Weight: 0.5 } },
+    recipe: { pShape: 0.5, intro: 2, motifs: { hairpin: 3, double: 2, chicane: 3, esses: 2 }, finale: { name: 'double', fraction: 0.25, p: 0.5 } },
+    scoring: { runLimit: 2, runPenalty: 2.0, ratioLo: 0.6, ratioHi: 0.9, loWeight: 50, hiWeight: 15, balanceSlack: 4, balanceWeight: 2, altCap: 12, same3Weight: 0.5,
+      shapeVarietyReward: 4, shapeVarietyCap: 4, shapeRepeatPenalty: 4 } },
   speedtech: { label: 'Speed Tech', turn: 0.47, ramp: 0.10, jump: 0.04, cpEvery: 5,
-    scoring: { runLimit: 4, ratioLo: 0.42, ratioHi: 0.68, balanceSlack: 3, balanceWeight: 3, altCap: 10, same3Weight: 2, rampReward: 0.5, rampCap: 4 } },
-  speedfun: { label: 'Speed Fun', turn: 0.3, ramp: 0.12, jump: 0.08, cpEvery: 6, scoring: {} },
+    recipe: { pShape: 0.4, intro: 3, motifs: { brake: 3, esses: 2, chicane: 2, crest: 2, hairpin: 1 }, finale: { name: 'esses', fraction: 0.25, p: 0.4 } },
+    scoring: { runLimit: 4, ratioLo: 0.42, ratioHi: 0.68, balanceSlack: 3, balanceWeight: 3, altCap: 10, same3Weight: 2, rampReward: 0.5, rampCap: 4,
+      shapeVarietyReward: 4, shapeVarietyCap: 5, shapeRepeatPenalty: 3 } },
+  speedfun: { label: 'Speed Fun', turn: 0.3, ramp: 0.12, jump: 0.08, cpEvery: 6,
+    recipe: { pShape: 0.4, intro: 3, motifs: { chicane: 2, crest: 2, launch: 2, hairpin: 1, brake: 1, esses: 1 }, finale: { name: 'launch', fraction: 0.2, p: 0.5 } },
+    scoring: { shapeVarietyReward: 4, shapeVarietyCap: 5, shapeRepeatPenalty: 3 } },
   fakespeed: { label: 'Fake Speed', turn: 0.12, ramp: 0.20, jump: 0.12, cpEvery: 8,
-    scoring: { runLimit: 9, runPenalty: 1.0, ratioLo: 0.08, ratioHi: 0.22, loWeight: 30, hiWeight: 40, altCap: 4, rampReward: 1, rampCap: 6, jumpReward: 1.5, jumpCap: 3 } },
+    recipe: { pShape: 0.3, intro: 4, motifs: { brake: 4, crest: 1, launch: 1, hairpin: 1 }, finale: { name: 'brake', fraction: 0.25, p: 0.5 } },
+    scoring: { runLimit: 9, runPenalty: 1.0, ratioLo: 0.08, ratioHi: 0.22, loWeight: 30, hiWeight: 40, altCap: 4, rampReward: 1, rampCap: 6, jumpReward: 1.5, jumpCap: 3,
+      shapeVarietyReward: 3, shapeVarietyCap: 3, shapeRepeatPenalty: 3 } },
   fullspeed: { label: 'Full Speed', turn: 0.3, ramp: 0, jump: 0, cpEvery: 8, straights: [0], bends: true, tries: 80, refine: 800,
+    recipe: { pShape: 0.5, intro: 3, motifs: { weave: 3, sweeper: 3, bend: 2 }, finale: { name: 'weave', fraction: 0.25, p: 0.5 } },
     scoring: { runLimit: 999, ratioLo: 0, ratioHi: 1, loWeight: 0, hiWeight: 0, altCap: 0, same3Weight: 0, balanceWeight: 0,
-      bendsPerPiece: 0.15, bendWeight: 12, bendBalanceWeight: 2, rampReward: 0, rampCap: 0, jumpReward: 0, jumpCap: 0 } },
+      bendsPerPiece: 0.15, bendWeight: 12, bendBalanceWeight: 2, rampReward: 0, rampCap: 0, jumpReward: 0, jumpCap: 0,
+      shapeVarietyReward: 4, shapeVarietyCap: 3, shapeRepeatPenalty: 3 } },
 };
 const styleKey = (x) => String(x).toLowerCase().replace(/[^a-z]/g, '');
 
@@ -493,6 +606,14 @@ function score(pieces, cfg) {
     s -= cfg.bendWeight * Math.abs(bends.length - Math.round(cfg.bendsPerPiece * pieces.length));
     const bl = bends.filter((p) => p.side === 'L').length;
     s -= cfg.bendBalanceWeight * Math.max(0, Math.abs(bl - (bends.length - bl)) - 1);
+  }
+
+  // variety: reward different recognisable shapes, punish the same one over and over
+  if (cfg.shapeVarietyReward || cfg.shapeRepeatPenalty) {
+    const names = detectShapes(pieces).map((m) => m.n);
+    s += cfg.shapeVarietyReward * Math.min(new Set(names).size, cfg.shapeVarietyCap);
+    let rep = 0; for (let i = 1; i < names.length; i++) if (names[i] === names[i - 1]) rep++;
+    s -= cfg.shapeRepeatPenalty * rep;
   }
 
   // hills and jumps can be rewarded too (used by the fast styles)
@@ -725,7 +846,7 @@ function main() {
   let longestRun = 0, curRun = 0;
   for (const p of pieces.slice(1, -1)) { if (p.kind === 'curve') curRun = 0; else longestRun = Math.max(longestRun, ++curRun); }
   console.log(map);
-  console.log(`\nseed ${args.seed} | ${pieces.length} pieces (${curves} curves, ${ramps} ramps, ${jumps} jumps) | ${cps} checkpoints | ${turnsL} left / ${turnsR} right turns${bends ? ' | ' + bends + ' S-bends' : ''} | longest straight run ${longestRun}${minGap !== null ? ' | closest curves ' + minGap + ' apart' : ''}${args.styleLabel ? ' | style ' + args.styleLabel : ''} | finish placed | geometry verified`);
+  console.log(`\nseed ${args.seed} | ${pieces.length} pieces (${curves} curves, ${ramps} ramps, ${jumps} jumps) | ${cps} checkpoints | ${turnsL} left / ${turnsR} right turns${bends ? ' | ' + bends + ' S-bends' : ''} | shapes: ${[...new Set(detectShapes(pieces).map((m) => m.n))].join(', ') || 'none'} | longest straight run ${longestRun}${minGap !== null ? ' | closest curves ' + minGap + ' apart' : ''}${args.styleLabel ? ' | style ' + args.styleLabel : ''} | finish placed | geometry verified`);
   console.log(`quality score ${smart.score.toFixed(1)} (first random draw scored ${smart.firstScore.toFixed(1)}, ${smart.changes} improving changes kept)\n`);
   console.log('TRACK CODE:\n' + code);
 
@@ -735,4 +856,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { smartTrack, randomChoices, build, score, mulberry32, verify, STYLES, DEFAULT_SCORING };
+module.exports = { smartTrack, randomChoices, build, score, mulberry32, verify, STYLES, DEFAULT_SCORING, S_TURN_ALL, detectShapes, SHAPES };
