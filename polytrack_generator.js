@@ -37,6 +37,7 @@
 const fs = require('fs');
 const {
   encodeTrackDataV6, encodeTrackCodeV6, decodeTrackCodeV6, decodeTrackDataV6,
+  PART_ID_TO_NAME,
 } = require('./polytrack_codec.js');
 
 const CELL = 4;
@@ -59,16 +60,19 @@ const START_STYLES = [5, 91, 92, 93];        // Start, StartWide, PlaneStart, Pl
 // same y as the straights either side at ground level. Not separately confirmed at a
 // non-zero --start-height - if a pillar piece looks offset on an elevated track, that's
 // the thing to report.
-const STRAIGHT_STYLES = [0, 10, 119, 120];            // Straight, StraightWide, StraightPillarBottom, StraightPillarShort
+// One road width per track: StraightWide is no longer mixed in (the narrow TurnShort curves and a wide piece don't match,
+// and a hand-edit of a generated track replaced the wide pieces by plain ones). Plain Straight is listed twice so the
+// pillar variants keep their old share (half of the straights).
+const STRAIGHT_STYLES = [0, 0, 119, 120];             // Straight, Straight, StraightPillarBottom, StraightPillarShort
 // TurnLong/TurnLong2/TurnLong3 do NOT share TurnShort's exact footprint - tried reusing
 // its connection math as a guess and it produced gaps in real tracks (confirmed in-game).
 // Back to just the one confirmed curve until the TurnLong family gets a real export test.
 const CURVE_STYLES = [36];                            // TurnShort only
 const FINISH_STYLES = [6];       // Finish
-// Plain "Checkpoint" (id 52) deliberately left out - wasn't in the real export batch that
-// confirmed the other three, and it's the one most suspected of the original floating-
-// mounting-base bug. Add it once it's specifically tested.
-const CHECKPOINT_STYLES = [65, 75, 77];  // CheckpointWide, PlaneCheckpoint, PlaneCheckpointWide
+// The per-track checkpoint style below is only drawn to keep the random numbers (and so the road) the same as before;
+// the real variant of every checkpoint is chosen from its neighbours (see checkpointIdFor). The plain "Checkpoint"
+// (id 52) is used there: in the real tracks it sits next to Straight / StraightWide at the same height.
+const CHECKPOINT_STYLES = [65, 75, 77];  // (draw only) CheckpointWide, PlaneCheckpoint, PlaneCheckpointWide
 
 // Ramp pieces. Geometry measured from 9 real community routes (PlaneSlopeUp alone was also
 // confirmed from your own export):
@@ -136,7 +140,7 @@ function mulberry32(seed) {
 function parseArgs(argv) {
   const a = {
     seed: Math.floor(Math.random() * 1e9), pieces: 30, turn: 0.3,
-    cpEvery: 6, env: 'Summer', name: 'AI Track', out: null, preview: null, tries: 40, refine: 400, ramp: 0.12, variety: false, startHeight: 5, jump: 0.08, style: null, scoring: DEFAULT_SCORING, curveIds: null, straightIds: null, extraStyles: null,
+    cpEvery: 6, env: 'Summer', name: 'AI Track', out: null, preview: null, tries: 40, refine: 400, ramp: 0.12, variety: false, startHeight: 0, jump: 0.08, style: null, scoring: DEFAULT_SCORING, curveIds: null, straightIds: null, extraStyles: null,
   };
   const given = new Set(); // flags typed on the command line - these beat a style preset
   for (let i = 2; i < argv.length; i++) {
@@ -684,20 +688,35 @@ function smartTrack(rng, n, turnProb, tries, refine, rampProb, useVariety, start
     if (s > best.s) { best = { choices: c, pieces: p, s }; changes++; }
   }
   addCheckpoints(best.pieces, build.cpEvery || 6, styles.cpId);
+  best.pieces[0].id = startIdFor(best.pieces[1]); // the start matches the road it leads onto, like the checkpoints do
   return { pieces: best.pieces, score: best.s, firstScore, changes };
 }
 
 /** Turn some straights into checkpoints. */
-function addCheckpoints(pieces, cpEvery, cpId) {
+// A piece "has sides" when its official name doesn't start with "Plane" (the Plane* pieces are the flat ones with no
+// side walls). Real tracks pair them that way: Checkpoint next to Straight / StraightWide, PlaneCheckpoint next to Plane.
+function hasSides(p) { const nm = p && PART_ID_TO_NAME[p.id]; return !!nm && !nm.startsWith('Plane'); }
+function isWidePiece(p) { const nm = p && PART_ID_TO_NAME[p.id]; return !!nm && nm.includes('Wide'); }
+/** Checkpoint variant for the spot between `before` and `after`: with sides if either neighbour has sides, wide if either is wide. */
+function checkpointIdFor(before, after) {
+  const sides = hasSides(before) || hasSides(after), wide = isWidePiece(before) || isWidePiece(after);
+  return sides ? (wide ? 65 : 52) : (wide ? 77 : 75); // CheckpointWide / Checkpoint / PlaneCheckpointWide / PlaneCheckpoint
+}
+
+/** Start variant: with sides (Start) when the piece after it has sides, flat (PlaneStart) when it doesn't. Narrow, like the road. */
+function startIdFor(next) { return hasSides(next) ? 5 : 92; }
+
+function addCheckpoints(pieces, cpEvery, cpId) { // cpId (the old per-track random style) is no longer used: the neighbours decide
   let since = 0, count = 0;
   for (let i = 1; i < pieces.length - 2; i++) {
     since++;
     const p = pieces[i];
     if (p.kind === 'straight' && since >= cpEvery) {
-      p.kind = 'checkpoint'; p.id = cpId; p.rotation = HEAD_ROT.get(key(p.hIn)); p.cpOrder = count++;
+      p.kind = 'checkpoint'; p.rotation = HEAD_ROT.get(key(p.hIn)); p.cpOrder = count++;
       since = 0;
     }
   }
+  for (let i = 1; i < pieces.length - 1; i++) if (pieces[i].kind === 'checkpoint') pieces[i].id = checkpointIdFor(pieces[i - 1], pieces[i + 1]);
 }
 
 // ---------------------------------------------------------------- self-check
@@ -769,7 +788,7 @@ function preview(pieces) {
       for (const c of p.cells) at.set(key(c), '~');
     } else {
       const ch = p.kind === 'start' ? 'S' : p.kind === 'finish' ? 'F' : p.kind === 'checkpoint' ? 'C'
-        : p.kind === 'ramp' ? (p.dy > 0 ? '^' : 'v') : (p.rotation === 0 ? '│' : '─');
+        : p.kind === 'ramp' ? (p.dy > 0 ? '^' : 'v') : (p.rotation === 0 ? '│' : '─'); // ^ uphill, v downhill - only tracks that have hills show them
       if (p.kind === 'ramp') for (const c of p.cells) at.set(key(c), ch); else at.set(key(p.origin), ch);
     }
   }
@@ -856,4 +875,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { smartTrack, randomChoices, build, score, mulberry32, verify, STYLES, DEFAULT_SCORING, S_TURN_ALL, detectShapes, SHAPES };
+module.exports = { smartTrack, randomChoices, build, score, mulberry32, verify, STYLES, DEFAULT_SCORING, S_TURN_ALL, detectShapes, SHAPES, checkpointIdFor, hasSides, startIdFor };
