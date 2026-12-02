@@ -24,7 +24,7 @@ on:
       start_height:
         description: "Starting elevation (0 = flat ground)"
         required: false
-        default: "5"
+        default: "0"
       style:
         description: "Map type (default = Speed Fun-like mix)"
         required: false
@@ -66,7 +66,9 @@ jobs:
           echo '```' >> $GITHUB_STEP_SUMMARY
           cat track_code.txt >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
-          echo '### Layout (S = start, C = checkpoint, F = finish, ^ uphill, v downhill)' >> $GITHUB_STEP_SUMMARY
+          # the hill symbols are only explained when this track actually has hills
+          if grep -q '[v^]' track_preview.txt; then LEGEND='S = start, C = checkpoint, F = finish, ^ uphill, v downhill'; else LEGEND='S = start, C = checkpoint, F = finish'; fi
+          echo "### Layout ($LEGEND)" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
           cat track_preview.txt >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
