@@ -694,17 +694,17 @@ function smartTrack(rng, n, turnProb, tries, refine, rampProb, useVariety, start
 
 /** Turn some straights into checkpoints. */
 // A piece "has sides" when its official name doesn't start with "Plane" (the Plane* pieces are the flat ones with no
-// side walls). Real tracks pair them that way: Checkpoint next to Straight / StraightWide, PlaneCheckpoint next to Plane.
+// side walls). Every road piece the generator uses has sides - the checkpoint and the start included. Only the ramps (and so
+// the take-off of a jump) are flat.
 function hasSides(p) { const nm = p && PART_ID_TO_NAME[p.id]; return !!nm && !nm.startsWith('Plane'); }
 function isWidePiece(p) { const nm = p && PART_ID_TO_NAME[p.id]; return !!nm && nm.includes('Wide'); }
-/** Checkpoint variant for the spot between `before` and `after`: with sides if either neighbour has sides, wide if either is wide. */
+/** Checkpoint variant: ALWAYS with sides, like the start (Checkpoint, or CheckpointWide next to a wide piece). Never the flat PlaneCheckpoint. */
 function checkpointIdFor(before, after) {
-  const sides = hasSides(before) || hasSides(after), wide = isWidePiece(before) || isWidePiece(after);
-  return sides ? (wide ? 65 : 52) : (wide ? 77 : 75); // CheckpointWide / Checkpoint / PlaneCheckpointWide / PlaneCheckpoint
+  return isWidePiece(before) || isWidePiece(after) ? 65 : 52; // CheckpointWide / Checkpoint
 }
 
-/** Start variant: with sides (Start) when the piece after it has sides, flat (PlaneStart) when it doesn't. Narrow, like the road. */
-function startIdFor(next) { return hasSides(next) ? 5 : 92; }
+/** Start variant: ALWAYS with sides (Start), even before a ramp. Never the flat PlaneStart. */
+function startIdFor() { return 5; }
 
 function addCheckpoints(pieces, cpEvery, cpId) { // cpId (the old per-track random style) is no longer used: the neighbours decide
   let since = 0, count = 0;
