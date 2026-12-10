@@ -30,7 +30,7 @@ Useful flags:
 | `--turn <0-1>` | 0.3 | How curvy the track is (higher = more turns) |
 | `--ramp <0-1>` | 0.12 | How often hills show up |
 | `--jump <0-1>` | 0.08 | How often jumps show up (an uphill ramp, then 1-2 cells of open air, then a landing) |
-| `--start-height <n>` | 5 | Height the whole track starts at (0 = flat ground) |
+| `--start-height <n>` | 0 | Height the whole track starts at (0 = flat ground) |
 | `--style <name>` | - | A preset from the PolyTrack map-types guide: `technical`, `speedtech`, `speedfun`, `fakespeed`, `fullspeed` (see below) |
 | `--env <name>` | Summer | `Summer`, `Winter`, or `Desert` |
 | `--tries <n>` | 40 | How many random drafts to generate before picking the best |
@@ -118,7 +118,7 @@ them against what actually happened in-game.
   and their block height is the *low* end. Going uphill means facing the ramp along your travel
   direction; going downhill is the same piece turned around. Three ramps are in use:
   `PlaneSlopeUp` (1 cell, +1 level), `PlaneSlopeUpLong` (2 cells, +2) and `PlaneSlope`
-  (1 cell, +2). Measured from real community routes, where the rule matched 94% of the
+  (1 cell, +2). Measured from 9 real community routes, where the rule matched 94% of the
   junctions that could be checked.
 
 ## Known limitations
@@ -132,9 +132,17 @@ them against what actually happened in-game.
 - **Checkpoint order** is numbered 0, 1, 2... in the order the track visits them; this
   matches how the pieces were placed but hasn't been separately confirmed against the
   game's own checkpoint-order rules.
-- **Road pieces beyond the confirmed set** (TurnLong family, S-turns, the other ramps,
-  intersections, wall-ride and tilted pieces, plain `Checkpoint`) are still out, because
-  each needs a real exit-side test before it can connect safely.
+- **One road width per track.** Tracks use plain `Straight` (about half of them with the `StraightPillar...`
+  variants) and `TurnShort`, never the wider `StraightWide`: a wide piece next to the narrow turns doesn't
+  match, and a hand-fixed sample showed the wide pieces being replaced by plain ones.
+- **Every road piece has sides, ramps don't.** The start is always `Start` and every checkpoint is always
+  `Checkpoint` (never the flat `PlaneStart` / `PlaneCheckpoint`), even right next to a ramp. The only flat
+  pieces are the ramps (`PlaneSlope...`), and so the take-off of a jump. A piece "has sides" when its official
+  name doesn't start with `Plane`. In the real tracks the plain `Checkpoint` sits next to `Straight` /
+  `StraightWide` at the same height.
+- **Road pieces beyond the confirmed set** (TurnLong family except where a style says so, the other
+  ramps, intersections, wall-ride and tilted pieces) are still out, because each needs a real
+  exit-side test before it can connect safely.
 
 ## Credits
 
