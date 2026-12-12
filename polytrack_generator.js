@@ -57,11 +57,12 @@ const START_STYLES = [5, 91, 92, 93];        // Start, StartWide, PlaneStart, Pl
 // support column of its own, not flush with the road the way Straight does), so mixing
 // them produced a visibly disconnected block. StraightWide looked fine and stays in.
 // StraightPillarBottom/Short (119, 120) line up with the straights either side, but their pillar stands ON the road, not
-// under it: confirmed in-game, a car driving straight ahead crashes into it. So they are not used.
+// under it: confirmed in-game, a car driving straight ahead crashes into it. So they are only used with --pillars.
 // One road width per track: StraightWide is no longer mixed in (the narrow TurnShort curves and a wide piece don't match,
 // and a hand-edit of a generated track replaced the wide pieces by plain ones). Four entries, so one random number still
 // picks one entry as before and every seed keeps its road.
 const STRAIGHT_STYLES = [0, 0, 0, 0];                 // Straight only
+const PILLAR_STRAIGHT_STYLES = [0, 0, 119, 120];      // --pillars: Straight, Straight, StraightPillarBottom, StraightPillarShort
 // TurnLong/TurnLong2/TurnLong3 do NOT share TurnShort's exact footprint - tried reusing
 // its connection math as a guess and it produced gaps in real tracks (confirmed in-game).
 // Back to just the one confirmed curve until the TurnLong family gets a real export test.
@@ -138,7 +139,7 @@ function mulberry32(seed) {
 function parseArgs(argv) {
   const a = {
     seed: Math.floor(Math.random() * 1e9), pieces: 30, turn: 0.3,
-    cpEvery: 6, env: 'Summer', name: 'AI Track', out: null, preview: null, tries: 40, refine: 400, ramp: 0.12, variety: false, startHeight: 0, jump: 0.08, style: null, scoring: DEFAULT_SCORING, curveIds: null, straightIds: null, extraStyles: null,
+    cpEvery: 6, env: 'Summer', name: 'AI Track', out: null, preview: null, tries: 40, refine: 400, ramp: 0.12, variety: false, pillars: false, startHeight: 0, jump: 0.08, style: null, scoring: DEFAULT_SCORING, curveIds: null, straightIds: null, extraStyles: null,
   };
   const given = new Set(); // flags typed on the command line - these beat a style preset
   for (let i = 2; i < argv.length; i++) {
@@ -157,6 +158,7 @@ function parseArgs(argv) {
     else if (k === '--ramp') { a.ramp = parseFloat(v); i++; given.add('ramp'); }
     else if (k === '--no-variety') { a.variety = false; }
     else if (k === '--variety') { a.variety = true; }
+    else if (k === '--pillars') { a.pillars = true; }
     else if (k === '--start-height') { a.startHeight = parseInt(v, 10); i++; }
     else if (k === '--jump') { a.jump = parseFloat(v); i++; given.add('jump'); }
     else if (k === '--style') { a.style = v; i++; }
@@ -175,6 +177,7 @@ function parseArgs(argv) {
     if (st.straights) a.straightIds = st.straights;
     if (st.bends || st.recipe) a.extraStyles = Object.assign({}, st.bends ? { turnTokens: ['SL', 'SR'], sturnIds: S_TURN_ALL } : {}, st.recipe ? { recipe: st.recipe } : {});
   }
+  if (a.pillars && !a.straightIds) a.straightIds = PILLAR_STRAIGHT_STYLES; // a style with its own straights (Full Speed) keeps them
   if (!Number.isFinite(a.tries) || a.tries < 1) a.tries = 1;
   if (!Number.isFinite(a.refine) || a.refine < 0) a.refine = 0;
   if (!Number.isFinite(a.ramp) || a.ramp < 0) a.ramp = 0;
