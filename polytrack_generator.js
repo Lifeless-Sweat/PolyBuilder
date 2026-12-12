@@ -56,14 +56,12 @@ const START_STYLES = [5, 91, 92, 93];        // Start, StartWide, PlaneStart, Pl
 // baseline as a plain Straight at the same y value (a Pillar piece probably sits on a
 // support column of its own, not flush with the road the way Straight does), so mixing
 // them produced a visibly disconnected block. StraightWide looked fine and stays in.
-// StraightPillarBottom/Short confirmed via a real sandwiched export: sit at the exact
-// same y as the straights either side at ground level. Not separately confirmed at a
-// non-zero --start-height - if a pillar piece looks offset on an elevated track, that's
-// the thing to report.
+// StraightPillarBottom/Short (119, 120) line up with the straights either side, but their pillar stands ON the road, not
+// under it: confirmed in-game, a car driving straight ahead crashes into it. So they are not used.
 // One road width per track: StraightWide is no longer mixed in (the narrow TurnShort curves and a wide piece don't match,
-// and a hand-edit of a generated track replaced the wide pieces by plain ones). Plain Straight is listed twice so the
-// pillar variants keep their old share (half of the straights).
-const STRAIGHT_STYLES = [0, 0, 119, 120];             // Straight, Straight, StraightPillarBottom, StraightPillarShort
+// and a hand-edit of a generated track replaced the wide pieces by plain ones). Four entries, so one random number still
+// picks one entry as before and every seed keeps its road.
+const STRAIGHT_STYLES = [0, 0, 0, 0];                 // Straight only
 // TurnLong/TurnLong2/TurnLong3 do NOT share TurnShort's exact footprint - tried reusing
 // its connection math as a guess and it produced gaps in real tracks (confirmed in-game).
 // Back to just the one confirmed curve until the TurnLong family gets a real export test.

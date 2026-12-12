@@ -132,8 +132,8 @@ them against what actually happened in-game.
 - **Checkpoint order** is numbered 0, 1, 2... in the order the track visits them; this
   matches how the pieces were placed but hasn't been separately confirmed against the
   game's own checkpoint-order rules.
-- **One road width per track.** Tracks use plain `Straight` (about half of them with the `StraightPillar...`
-  variants) and `TurnShort`, never the wider `StraightWide`: a wide piece next to the narrow turns doesn't
+- **One road width per track.** Tracks use plain `Straight` (not the `StraightPillar...` variants: their pillar
+  stands on the road and blocks it) and `TurnShort`, never the wider `StraightWide`: a wide piece next to the narrow turns doesn't
   match, and a hand-fixed sample showed the wide pieces being replaced by plain ones.
 - **Every road piece has sides, ramps don't.** The start is always `Start` and every checkpoint is always
   `Checkpoint` (never the flat `PlaneStart` / `PlaneCheckpoint`), even right next to a ramp. The only flat
