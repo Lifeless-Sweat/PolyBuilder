@@ -15,6 +15,12 @@ account, editor skills, or manual building required — just run it and get a tr
    saved to `track_code.txt` in the repo (with a text preview in `track_preview.txt`).
 6. Copy the code and paste it into PolyTrack's import field.
 
+## Play it in the game
+
+`docs/` holds a playable, unofficial PolyTrack mod with the generator built in (track menu -> **Generate**), ready for
+GitHub Pages: see [docs/README.md](docs/README.md). Not affiliated with Kodub.com, CrazyGames, Poki or itch.io; the
+original game is at https://www.crazygames.com/game/polytrack
+
 ## Running it yourself (optional, needs Node.js)
 
 ```bash
@@ -32,6 +38,7 @@ Useful flags:
 | `--jump <0-1>` | 0.08 | How often jumps show up (an uphill ramp, then 1-2 cells of open air, then a landing) |
 | `--start-height <n>` | 0 | Height the whole track starts at (0 = flat ground) |
 | `--style <name>` | - | A preset from the PolyTrack map-types guide: `technical`, `speedtech`, `speedfun`, `fakespeed`, `fullspeed` (see below) |
+| `--pillars` | off | Put pillars on about half of the straights, as obstacles in the middle of the road (not in `fullspeed`) |
 | `--env <name>` | Summer | `Summer`, `Winter`, or `Desert` |
 | `--tries <n>` | 40 | How many random drafts to generate before picking the best |
 | `--refine <n>` | 400 | How many small tweaks to try on the best draft |
@@ -132,8 +139,8 @@ them against what actually happened in-game.
 - **Checkpoint order** is numbered 0, 1, 2... in the order the track visits them; this
   matches how the pieces were placed but hasn't been separately confirmed against the
   game's own checkpoint-order rules.
-- **One road width per track.** Tracks use plain `Straight` (about half of them with the `StraightPillar...`
-  variants) and `TurnShort`, never the wider `StraightWide`: a wide piece next to the narrow turns doesn't
+- **One road width per track.** Tracks use plain `Straight` (with `--pillars`, about half of them are the
+  `StraightPillar...` variants, whose pillar stands on the road) and `TurnShort`, never the wider `StraightWide`: a wide piece next to the narrow turns doesn't
   match, and a hand-fixed sample showed the wide pieces being replaced by plain ones.
 - **Every road piece has sides, ramps don't.** The start is always `Start` and every checkpoint is always
   `Checkpoint` (never the flat `PlaneStart` / `PlaneCheckpoint`), even right next to a ramp. The only flat
